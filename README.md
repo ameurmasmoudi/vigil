@@ -102,9 +102,11 @@ Durations are in milliseconds.
 | `DB_NAME` | both | `vigil` | |
 | `DB_USER` | both | `admin` | |
 | `DB_PASSWORD` | both | | required |
+| `DB_SSLMODE` | both | `prefer` | PostgreSQL TLS mode; `require` for a managed database such as Neon |
 | `REDIS_HOST` | both | `localhost` | |
 | `REDIS_PORT` | both | `6379` | |
 | `REDIS_PASSWORD` | both | | required |
+| `REDIS_SSL` | both | `false` | TLS to Redis; `true` for a managed Redis that offers it |
 | `REDIS_CONNECT_TIMEOUT_MS` | both | api `7000`, worker `5000` | Time allowed to open a connection to Redis |
 | `REDIS_TIMEOUT_MS` | both | `2000` | Time allowed for one Redis command. The worker's queue pop has its own connection, with `POP_WAIT_MS` + this |
 | `CHECK_INTERVAL_MS` | api | `60000` | How often every site is queued for a check |
