@@ -40,10 +40,11 @@ public class CheckWorker implements SmartLifecycle{
   private static final Logger log = LoggerFactory.getLogger(CheckWorker.class);
   private Thread workingThread;
   private final AtomicInteger threadCount = new AtomicInteger(0);
-  private static final int POP_WAIT_MS = 1000; 
+  private final CheckQueue checkQueue;
 
 
   public CheckWorker (StringRedisTemplate stringRedisTemplate
+      ,CheckQueue checkQueue
       ,JsonMapper jsonMapper
       ,SiteChecker siteChecker
       ,@Value("${vigil.concurrency}") int concurrency
@@ -54,6 +55,7 @@ public class CheckWorker implements SmartLifecycle{
       ,ResultStore resultStore
       ,MeterRegistry meterRegistry){
     this.stringRedisTemplate = stringRedisTemplate;
+    this.checkQueue = checkQueue;
     this.jsonMapper = jsonMapper;
     this.siteChecker = siteChecker;
     this.concurrency = concurrency;
@@ -97,11 +99,13 @@ public class CheckWorker implements SmartLifecycle{
     running = false;
     log.info("stopping the worker with {} in-flight checks remaining",threadCount.get());
     long start = System.nanoTime();
+    // The loop may be blocked in a pop for up to vigil.pop-wait-ms: interrupt it instead of waiting.
+    // A job popped at that moment is lost, which is fine: the scheduler queues every site again each minute.
+    workingThread.interrupt();
     try{
-    workingThread.join(POP_WAIT_MS + 500);
+      workingThread.join(1000);
       if (workingThread.isAlive()){
-        log.warn("thread still running after timeout");
-        workingThread.interrupt();  //the loss of data is fine because it's regenrated every minute
+        log.warn("queue loop still running after interrupt");
       }
     }
     catch( InterruptedException e){ Thread.currentThread().interrupt();}
@@ -129,7 +133,7 @@ public class CheckWorker implements SmartLifecycle{
       try {
         gatekeep.acquire();
         holdingPermit = true;
-        String json = stringRedisTemplate.opsForList().rightPop("vigil:checks",POP_WAIT_MS,TimeUnit.MILLISECONDS);
+        String json = checkQueue.pop();
         if (json==null) {
           gatekeep.release();
           holdingPermit = false;
@@ -173,8 +177,9 @@ public class CheckWorker implements SmartLifecycle{
       }
 
       catch(Exception e){
-        log.warn("run failed",e);
         if (holdingPermit) gatekeep.release();
+        if (!isRunning()) break;  // the pop was interrupted by stop()
+        log.warn("run failed",e);
         pause();
       }
       
